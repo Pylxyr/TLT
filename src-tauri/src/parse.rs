@@ -80,9 +80,28 @@ pub fn normalize(text: &str) -> String {
     if first.contains('\t') || first.contains(';') || alpha_header { csv_lines(t) } else { t.to_string() }
 }
 
+/// Unzips a KMZ in memory and returns its KML text (doc.kml first, otherwise any .kml, case-insensitive).
+pub fn kmz_to_text(bytes: &[u8]) -> Result<String, String> {
+    use std::io::Read;
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| format!("not a valid KMZ: {e}"))?;
+    let names: Vec<String> = z.file_names().map(String::from).collect();
+    let pick = names.iter().find(|n| n.eq_ignore_ascii_case("doc.kml")).or_else(|| names.iter().find(|n| n.to_lowercase().ends_with(".kml"))).ok_or("KMZ contains no .kml file")?.clone();
+    let mut s = String::new();
+    z.by_name(&pick).map_err(|e| e.to_string())?.read_to_string(&mut s).map_err(|e| e.to_string())?;
+    Ok(s)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn kmz_roundtrip() {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(vec![]);
+        { let mut w = zip::ZipWriter::new(&mut buf); w.start_file("Files/Tower.KML", zip::write::SimpleFileOptions::default()).unwrap();
+          w.write_all(b"<Placemark><name>A</name><Point><coordinates>121,14,0</coordinates></Point></Placemark>").unwrap(); w.finish().unwrap(); }
+        assert_eq!(normalize(&kmz_to_text(buf.get_ref()).unwrap()), "A: 121, 14");
+        assert!(kmz_to_text(b"nope").is_err());
+    }
     #[test] fn dms() { let (lo, la) = dms_pair("14°35'12.5\"N 121°3'0\"E").unwrap(); assert!((la - 14.586806).abs() < 1e-5 && (lo - 121.05).abs() < 1e-6); let (lo, _) = dms_pair("121°3'0\"E, 14°35'N").unwrap(); assert!((lo - 121.05).abs() < 1e-6); }
     #[test] fn csv_header_and_semicolon() { assert_eq!(normalize("name;lon;lat\nA;121.1;14.2"), "A: 121.1, 14.2"); }
     #[test] fn kml_colon_names() { let k = "<Placemark><name>Tower: 1</name><Point><coordinates>121.1,14.2,0</coordinates></Point></Placemark>"; assert_eq!(normalize(k), "Tower- 1: 121.1, 14.2"); }

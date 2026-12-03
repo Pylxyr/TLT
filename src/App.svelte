@@ -4,6 +4,7 @@
   import { cubicOut } from 'svelte/easing';
   import { fly, fade, scale } from 'svelte/transition';
   import { flip } from 'svelte/animate';
+  import Map from './Map.svelte';
 
   const modes = [
     ['wgs2utm', 'WGS84 to UTM'], ['wgs2prs', 'WGS84 to PRS92'], ['utm2wgs', 'UTM to WGS84'],
@@ -37,7 +38,12 @@ T-05: 121.0770, 14.5960`;
 
   async function p2p() { perr = ''; try { pr = await invoke('p2p', { a: pa, b: pb, utmZone }); } catch (e) { pr = null; perr = String(e); } }
   async function save(kind) { try { note = 'Saved to ' + (await invoke('export_file', { kind, mode, text, utmZone, de: 0, dn: 0 })); } catch (e) { note = String(e); } setTimeout(() => (note = ''), 6000); }
-  function load(ev) { const f = ev.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { text = r.result; run(); }; r.readAsText(f); ev.target.value = ''; }
+  async function load(ev) {
+    const f = ev.target.files[0]; if (!f) return; ev.target.value = '';
+    const buf = new Uint8Array(await f.arrayBuffer());
+    try { text = buf[0] === 0x50 && buf[1] === 0x4b ? await invoke('kmz_to_text', { bytes: Array.from(buf) }) : new TextDecoder().decode(buf); err = ''; run(); }
+    catch (e) { err = String(e); }
+  }
   function project(p) {
     const lat0 = (p.reduce((s, q) => s + q.lat, 0) / p.length) * Math.PI / 180;
     const xy = p.map((q) => [q.lon * Math.cos(lat0), -q.lat]);
@@ -71,7 +77,7 @@ T-05: 121.0770, 14.5960`;
       <textarea id="pts" bind:value={text} spellcheck="false" rows="9"></textarea>
       <div class="row">
         {#if mode.startsWith('utm')}<label class="z">UTM zone <input type="number" min="1" max="60" bind:value={utmZone} /></label>{/if}
-        <label class="file">Import<input type="file" accept=".csv,.txt,.tsv,.kml" on:change={load} /></label>
+        <label class="file">Import<input type="file" accept=".csv,.txt,.tsv,.kml,.kmz" on:change={load} /></label>
         <button class="go" class:busy on:click={run}><span>{busy ? 'Converting' : 'Convert and analyse'}</span></button>
       </div>
       {#if err}<p class="err" in:fly={{ y: 10 }}>{err}</p>{/if}
@@ -85,23 +91,7 @@ T-05: 121.0770, 14.5960`;
     </div>
 
     <div class="panel plan" in:fly={{ x: 40, duration: 700, delay: 120, easing: cubicOut }}>
-      <svg viewBox="0 0 760 280" role="img" aria-label="Plan view of the line">
-        <defs><linearGradient id="sw" x1="0" x2="1"><stop offset="0" stop-color="#8fc4f0" stop-opacity="0"/><stop offset=".5" stop-color="#8fc4f0" stop-opacity=".35"/><stop offset="1" stop-color="#8fc4f0" stop-opacity="0"/></linearGradient></defs>
-        <rect class="sweep" x="-120" width="120" height="280" fill="url(#sw)" />
-        {#key out}
-          {#if xy.length}
-            <path {d} class="glow" pathLength="1" /><path {d} class="wire" pathLength="1" />
-            {#each xy as [x, y], i}
-              <g class="tw" class:hot={hot === i} transform="translate({x} {y})" in:scale={{ delay: 600 + i * 140, duration: 500, start: 0 }}
-                 on:mouseenter={() => (hot = i)} on:mouseleave={() => (hot = -1)} role="presentation">
-                <circle class="ring" r="9" stroke={tone[out.pts[i].kind]} />
-                <circle r="5" fill={tone[out.pts[i].kind]} />
-                <text y="-14">{out.pts[i].label || out.pts[i].idx}</text>
-              </g>
-            {/each}
-          {:else}<text x="380" y="145" class="idle">Run a conversion to draw the line</text>{/if}
-        {/key}
-      </svg>
+      <Map pts={out ? out.pts : []} bind:hot />
       <div class="stats">
         {#each [['Length', $total, 'm'], ['Longest span', $longest, 'm'], ['Ruling span', $ruling, 'm'], ['Max deflection', $dev, 'deg']] as [l, v, u], i}
           <div in:fly={{ y: 20, delay: 300 + i * 90 }}><strong>{f(v)}</strong><em>{u}</em><small>{l}</small></div>
