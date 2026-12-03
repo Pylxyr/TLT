@@ -5,6 +5,7 @@
   import { fly, fade, scale } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import Map from './Map.svelte';
+  import Updater from './Updater.svelte';
 
   const modes = [
     ['wgs2utm', 'WGS84 to UTM'], ['wgs2prs', 'WGS84 to PRS92'], ['utm2wgs', 'UTM to WGS84'],
@@ -60,6 +61,7 @@ T-05: 121.0770, 14.5960`;
 </script>
 
 <div class="sky"><i></i><i></i><i></i></div>
+<Updater />
 <main>
   <header>
     <h1>{#each title as c, i}<span style="animation-delay:{i * 45}ms">{c === ' ' ? '\u00a0' : c}</span>{/each}</h1>

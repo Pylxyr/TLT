@@ -28,6 +28,8 @@ fn export_file(kind: String, mode: String, text: String, utm_zone: u32, de: f64,
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![convert, p2p, export_file, kmz_to_text])
         .run(tauri::generate_context!())
         .expect("failed to start TL Tools");
