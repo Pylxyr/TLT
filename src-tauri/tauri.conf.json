@@ -47,7 +47,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "REPLACE_WITH_PUBLIC_KEY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQwNzJCN0FFNEM2NjE5ODAKUldTQUdXWk1ycmR5UUtDSllib25iNXRhdFFjd1kwZ3A3K3VDcDc4YXA4NkJqdXdvVnpXdlR1bkY",
       "endpoints": [
         "https://github.com/Pylxyr/TLT/releases/latest/download/latest.json"
       ],
