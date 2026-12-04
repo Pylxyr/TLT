@@ -2,59 +2,67 @@
   import { check } from '@tauri-apps/plugin-updater';
   import { relaunch } from '@tauri-apps/plugin-process';
   import { getVersion } from '@tauri-apps/api/app';
-  import { onMount } from 'svelte';
   import { fly, fade } from 'svelte/transition';
-  import { tweened } from 'svelte/motion';
+  import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
 
-  let state = 'idle', version = '', latest = null, msg = '', total = 0, got = 0;
-  const pct = tweened(0, { duration: 350, easing: cubicOut });
+  let phase = $state('idle');
+  let version = $state('');
+  let latest = $state.raw(null);
+  let msg = $state('');
+  let total = $state(0);
+  let got = 0;
+  const pct = new Tween(0, { duration: 350, easing: cubicOut });
 
-  onMount(() => { getVersion().then((v) => (version = v)).catch(() => {}); const t = setTimeout(() => look(true), 3500); return () => clearTimeout(t); });
+  $effect(() => {
+    getVersion().then((v) => (version = v)).catch(() => {});
+    const t = setTimeout(() => look(true), 3500);
+    return () => clearTimeout(t);
+  });
 
   async function look(quiet = false) {
-    state = 'checking'; msg = '';
+    phase = 'checking'; msg = '';
     try {
       const u = await check();
-      if (u) { latest = u; state = 'available'; return; }
-      state = 'current'; if (!quiet) msg = 'You are on the latest version.';
-      setTimeout(() => { if (state === 'current') { state = 'idle'; msg = ''; } }, 4000);
-    } catch (e) { state = 'idle'; if (!quiet) msg = 'Update check failed: ' + e; }
+      if (u) { latest = u; phase = 'available'; return; }
+      phase = 'current'; if (!quiet) msg = 'You are on the latest version.';
+      setTimeout(() => { if (phase === 'current') { phase = 'idle'; msg = ''; } }, 4000);
+    } catch (e) { phase = 'idle'; if (!quiet) msg = 'Update check failed: ' + e; }
   }
 
   async function install() {
-    state = 'downloading'; got = 0; total = 0; pct.set(0); msg = '';
+    phase = 'downloading'; got = 0; total = 0; pct.set(0, { duration: 0 }); msg = '';
     try {
       await latest.downloadAndInstall((ev) => {
         if (ev.event === 'Started') total = ev.data.contentLength ?? 0;
         else if (ev.event === 'Progress') { got += ev.data.chunkLength; if (total) pct.set((got / total) * 100); }
         else if (ev.event === 'Finished') pct.set(100);
       });
-      state = 'ready'; await relaunch();
-    } catch (e) { state = 'available'; msg = 'Update failed: ' + e; }
+      phase = 'ready'; await relaunch();
+    } catch (e) { phase = 'available'; msg = 'Update failed: ' + e; }
   }
 </script>
 
 <div class="chip">
   {#if version}<span>Version {version}</span>{/if}
-  <button class="ghost" disabled={state === 'checking' || state === 'downloading'} on:click={() => look(false)}>
-    {state === 'checking' ? 'Checking' : 'Check for updates'}
+  <button class="ghost" disabled={phase === 'checking' || phase === 'downloading'} onclick={() => look(false)}>
+    {phase === 'checking' ? 'Checking' : 'Check for updates'}
   </button>
-  {#if msg && state !== 'available'}<em transition:fade>{msg}</em>{/if}
+  {#if msg && phase !== 'available'}<em transition:fade>{msg}</em>{/if}
 </div>
 
-{#if state === 'available' || state === 'downloading' || state === 'ready'}
+{#if phase === 'available' || phase === 'downloading' || phase === 'ready'}
   <aside class="card" in:fly={{ y: 40, duration: 600, easing: cubicOut }} out:fly={{ y: 30, duration: 300 }}>
     <h3>Version {latest.version} is available</h3>
     {#if latest.body}<p class="notes">{latest.body}</p>{/if}
-    {#if state === 'available'}
+    {#if phase === 'available'}
       <div class="acts">
-        <button class="go" on:click={install}><span>Install and restart</span></button>
-        <button class="ghost" on:click={() => (state = 'idle')}>Later</button>
+        <button class="go" onclick={install}><span>Install and restart</span></button>
+        <button class="ghost" onclick={() => (phase = 'idle')}>Later</button>
       </div>
     {:else}
-      <div class="track"><i style="width:{$pct}%"></i></div>
-      <small>{state === 'ready' ? 'Restarting' : total ? Math.round($pct) + '% downloaded' : 'Downloading'}</small>
+      <div class="track"><i style="width:{pct.current}%"></i></div>
+      <small>{phase === 'ready' ? 'Restarting' : total ? Math.round(pct.current) + '% downloaded' : 'Downloading'}</small>
     {/if}
     {#if msg}<p class="err">{msg}</p>{/if}
   </aside>

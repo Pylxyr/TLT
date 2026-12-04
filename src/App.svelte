@@ -1,10 +1,10 @@
 <script>
   import { invoke } from '@tauri-apps/api/core';
-  import { tweened } from 'svelte/motion';
+  import { Tween } from 'svelte/motion';
   import { cubicOut } from 'svelte/easing';
   import { fly, fade, scale } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import Map from './Map.svelte';
+  import PlanMap from './Map.svelte';
   import Updater from './Updater.svelte';
 
   const modes = [
@@ -17,47 +17,48 @@ T-03: 121.0630, 14.5870
 T-04: 121.0690, 14.5930
 T-05: 121.0770, 14.5960`;
   const tone = { 'Suspension': '#6fe3b0', 'Tension': '#8fc4f0', 'Tension (heavy)': '#ffd166', 'Dead-end': '#ff5d73' };
+  const title = [...'Line survey desk'];
+  const tween = () => new Tween(0, { duration: 1400, easing: cubicOut });
+  const total = tween(), longest = tween(), ruling = tween(), dev = tween();
 
-  let pa = '121.05, 14.58', pb = `14°35'12"N 121°4'30"E`, pr = null, perr = '', note = '', mode = 'wgs2utm', text = sample, out = null, busy = false, err = '', hot = -1, utmZone = 51;
-  const stat = { total: tweened(0, { duration: 1400, easing: cubicOut }), longest: tweened(0, { duration: 1400, easing: cubicOut }),
-                 ruling: tweened(0, { duration: 1400, easing: cubicOut }), dev: tweened(0, { duration: 1400, easing: cubicOut }) };
-  const { total, longest, ruling, dev } = stat;
+  let mode = $state('wgs2utm');
+  let text = $state(sample);
+  let out = $state(null);
+  let busy = $state(false);
+  let err = $state('');
+  let hot = $state(-1);
+  let utmZone = $state(51);
+  let pa = $state('121.05, 14.58');
+  let pb = $state(`14°35'12"N 121°4'30"E`);
+  let pr = $state(null);
+  let perr = $state('');
+  let note = $state('');
 
-  $: mi = modes.findIndex((m) => m[0] === mode);
-  $: toGeo = mode.endsWith('wgs');
-  $: cols = toGeo ? ['Longitude', 'Latitude'] : mode.endsWith('utm') ? ['Easting', 'Northing'] : ['Easting', 'Northing'];
+  const mi = $derived(modes.findIndex(([k]) => k === mode));
+  const toGeo = $derived(mode.endsWith('wgs'));
+  const cols = $derived(toGeo ? ['Longitude', 'Latitude'] : ['Easting', 'Northing']);
 
   async function run() {
     busy = true; err = '';
     try {
       const r = await invoke('convert', { mode, text, utmZone, de: 0, dn: 0 });
       out = r; total.set(r.total); longest.set(r.longest); ruling.set(r.ruling); dev.set(r.max_dev);
-      if (r.errors.length) err = r.errors.join('  |  ');
+      err = r.errors.join('  |  ');
     } catch (e) { err = String(e); }
     busy = false;
   }
-
   async function p2p() { perr = ''; try { pr = await invoke('p2p', { a: pa, b: pb, utmZone }); } catch (e) { pr = null; perr = String(e); } }
-  async function save(kind) { try { note = 'Saved to ' + (await invoke('export_file', { kind, mode, text, utmZone, de: 0, dn: 0 })); } catch (e) { note = String(e); } setTimeout(() => (note = ''), 6000); }
+  async function save(kind) {
+    try { note = 'Saved to ' + (await invoke('export_file', { kind, mode, text, utmZone, de: 0, dn: 0 })); } catch (e) { note = String(e); }
+    setTimeout(() => (note = ''), 6000);
+  }
   async function load(ev) {
     const f = ev.target.files[0]; if (!f) return; ev.target.value = '';
     const buf = new Uint8Array(await f.arrayBuffer());
     try { text = buf[0] === 0x50 && buf[1] === 0x4b ? await invoke('kmz_to_text', { bytes: Array.from(buf) }) : new TextDecoder().decode(buf); err = ''; run(); }
     catch (e) { err = String(e); }
   }
-  function project(p) {
-    const lat0 = (p.reduce((s, q) => s + q.lat, 0) / p.length) * Math.PI / 180;
-    const xy = p.map((q) => [q.lon * Math.cos(lat0), -q.lat]);
-    const xs = xy.map((a) => a[0]), ys = xy.map((a) => a[1]);
-    const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    const s = Math.min(680 / (x1 - x0 || 1e-9), 220 / (y1 - y0 || 1e-9));
-    const ox = (760 - (x1 - x0) * s) / 2, oy = (280 - (y1 - y0) * s) / 2;
-    return xy.map(([x, y]) => [ox + (x - x0) * s, oy + (y - y0) * s]);
-  }
-  $: xy = out && out.pts.length > 1 ? project(out.pts) : [];
-  $: d = xy.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
   const f = (v, n = 2) => (v == null ? '-' : v.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }));
-  const title = 'Line survey desk'.split('');
 </script>
 
 <div class="sky"><i></i><i></i><i></i></div>
@@ -70,7 +71,7 @@ T-05: 121.0770, 14.5960`;
 
   <nav class="modes" style="--i:{mi}">
     <b class="slider"></b>
-    {#each modes as [k, name]}<button class:on={k === mode} on:click={() => (mode = k)}>{name}</button>{/each}
+    {#each modes as [k, name]}<button class:on={k === mode} onclick={() => (mode = k)}>{name}</button>{/each}
   </nav>
 
   <section class="grid">
@@ -79,23 +80,23 @@ T-05: 121.0770, 14.5960`;
       <textarea id="pts" bind:value={text} spellcheck="false" rows="9"></textarea>
       <div class="row">
         {#if mode.startsWith('utm')}<label class="z">UTM zone <input type="number" min="1" max="60" bind:value={utmZone} /></label>{/if}
-        <label class="file">Import<input type="file" accept=".csv,.txt,.tsv,.kml,.kmz" on:change={load} /></label>
-        <button class="go" class:busy on:click={run}><span>{busy ? 'Converting' : 'Convert and analyse'}</span></button>
+        <label class="file">Import<input type="file" accept=".csv,.txt,.tsv,.kml,.kmz" onchange={load} /></label>
+        <button class="go" class:busy onclick={run}><span>{busy ? 'Converting' : 'Convert and analyse'}</span></button>
       </div>
       {#if err}<p class="err" in:fly={{ y: 10 }}>{err}</p>{/if}
       <div class="p2p">
         <label for="pa">Point to point</label>
-        <input id="pa" bind:value={pa} on:input={p2p} /><input aria-label="Second point" bind:value={pb} on:input={p2p} />
-        <button class="ghost" on:click={p2p}>Measure</button>
+        <input id="pa" bind:value={pa} oninput={p2p} /><input aria-label="Second point" bind:value={pb} oninput={p2p} />
+        <button class="ghost" onclick={p2p}>Measure</button>
         {#if pr}<p class="res" in:fly={{ y: 8 }}><strong>{f(pr.dist)} m</strong> bearing {f(pr.az1)} deg, arriving {f(pr.az2)} deg</p>{/if}
         {#if perr}<p class="err" in:fly={{ y: 8 }}>{perr}</p>{/if}
       </div>
     </div>
 
     <div class="panel plan" in:fly={{ x: 40, duration: 700, delay: 120, easing: cubicOut }}>
-      <Map pts={out ? out.pts : []} bind:hot />
+      <PlanMap pts={out?.pts ?? []} bind:hot />
       <div class="stats">
-        {#each [['Length', $total, 'm'], ['Longest span', $longest, 'm'], ['Ruling span', $ruling, 'm'], ['Max deflection', $dev, 'deg']] as [l, v, u], i}
+        {#each [['Length', total.current, 'm'], ['Longest span', longest.current, 'm'], ['Ruling span', ruling.current, 'm'], ['Max deflection', dev.current, 'deg']] as [l, v, u], i}
           <div in:fly={{ y: 20, delay: 300 + i * 90 }}><strong>{f(v)}</strong><em>{u}</em><small>{l}</small></div>
         {/each}
       </div>
@@ -105,13 +106,13 @@ T-05: 121.0770, 14.5960`;
   {#if out && out.pts.length}
     <section class="panel table" in:fly={{ y: 40, duration: 600 }}>
       <div class="bar"><span>{out.pts.length} towers{#if out.dups}, {out.dups} duplicate{/if}{#if out.zone_changes}, {out.zone_changes} zone change{/if}</span>
-        <span class="acts">{#if note}<em in:fade>{note}</em>{/if}<button class="ghost" on:click={() => save('csv')}>Export CSV</button><button class="ghost" on:click={() => save('kml')}>Export KML</button></span></div>
+        <span class="acts">{#if note}<em in:fade>{note}</em>{/if}<button class="ghost" onclick={() => save('csv')}>Export CSV</button><button class="ghost" onclick={() => save('kml')}>Export KML</button></span></div>
       <table>
         <thead><tr><th>Tower</th><th>{cols[0]}</th><th>{cols[1]}</th><th>Zone</th><th>Bearing</th><th>Deflection</th><th>Type</th><th>Span (m)</th><th>Cumulative (m)</th><th>Check</th></tr></thead>
         <tbody>
           {#each out.pts as p, i (p.idx)}
             <tr class:hot={hot === i} animate:flip={{ duration: 400 }} in:fly={{ x: -24, delay: i * 55, duration: 450 }}
-                on:mouseenter={() => (hot = i)} on:mouseleave={() => (hot = -1)}>
+                onmouseenter={() => (hot = i)} onmouseleave={() => (hot = -1)}>
               <td>{p.label || p.idx}</td><td>{f(p.a, toGeo ? 7 : 3)}</td><td>{f(p.b, toGeo ? 7 : 3)}</td><td>{p.zone || '-'}</td>
               <td>{f(p.bearing)}</td><td>{p.dev == null ? '-' : f(p.dev) + ' ' + p.dir}</td>
               <td><span class="chip" style="--c:{tone[p.kind]}">{p.kind}</span></td><td>{f(p.span)}</td><td>{f(p.cum)}</td><td class:warn={p.warn}>{p.warn || 'ok'}</td>

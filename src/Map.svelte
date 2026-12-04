@@ -1,26 +1,27 @@
 <script>
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
-  import { onMount } from 'svelte';
-  export let pts = [];
-  export let hot = -1;
-  let el, map, grp, markers = [];
-  const tone = { 'Suspension': '#6fe3b0', 'Tension': '#8fc4f0', 'Tension (heavy)': '#ffd166', 'Dead-end': '#ff5d73' };
 
-  onMount(() => {
-    map = L.map(el, { zoomSnap: 0.25 }).setView([12.5, 122], 6);
-    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'osm', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(map);
+  let { pts = [], hot = $bindable(-1) } = $props();
+  const tone = { 'Suspension': '#6fe3b0', 'Tension': '#8fc4f0', 'Tension (heavy)': '#ffd166', 'Dead-end': '#ff5d73' };
+  let el;
+  let map = $state.raw(null);
+  let grp, markers = [];
+
+  $effect(() => {
+    const m = L.map(el, { zoomSnap: 0.25 }).setView([12.5, 122], 6);
+    const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'osm', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m);
     const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri' });
-    L.control.layers({ Streets: osm, Satellite: sat }).addTo(map);
-    L.control.scale({ imperial: false }).addTo(map);
-    grp = L.layerGroup().addTo(map);
-    setTimeout(() => map.invalidateSize(), 900);
-    draw(pts);
-    return () => map.remove();
+    L.control.layers({ Streets: osm, Satellite: sat }).addTo(m);
+    L.control.scale({ imperial: false }).addTo(m);
+    grp = L.layerGroup().addTo(m);
+    const t = setTimeout(() => m.invalidateSize(), 900);
+    map = m;
+    return () => { clearTimeout(t); m.remove(); };
   });
 
-  $: if (map) draw(pts);
-  $: markers.forEach((m, i) => m.setRadius(i === hot ? 12 : 7));
+  $effect(() => { if (map) draw(pts); });
+  $effect(() => { markers.forEach((mk, i) => mk.setRadius(i === hot ? 12 : 7)); });
 
   function draw(p) {
     grp.clearLayers(); markers = [];
@@ -28,11 +29,11 @@
     const ll = p.map((q) => [q.lat, q.lon]);
     if (p.length > 1) { const l = L.polyline(ll, { color: '#ff7a3d', weight: 3.5, className: 'wire' }).addTo(grp); l.getElement()?.setAttribute('pathLength', '1'); }
     p.forEach((q, i) => {
-      const m = L.circleMarker(ll[i], { radius: 7, color: '#eaf4ff', weight: 2, fillColor: tone[q.kind], fillOpacity: 1, className: 'tower' }).addTo(grp);
-      const t = document.createElement('span'); t.textContent = (q.label || q.idx) + '  ' + q.kind; // textContent: labels from files are never parsed as HTML
-      m.bindTooltip(t, { direction: 'top', offset: [0, -8] });
-      m.on('mouseover', () => (hot = i)); m.on('mouseout', () => (hot = -1));
-      markers.push(m);
+      const mk = L.circleMarker(ll[i], { radius: 7, color: '#eaf4ff', weight: 2, fillColor: tone[q.kind], fillOpacity: 1, className: 'tower' }).addTo(grp);
+      const t = document.createElement('span'); t.textContent = (q.label || q.idx) + '  ' + q.kind; // textContent: file labels are never parsed as HTML
+      mk.bindTooltip(t, { direction: 'top', offset: [0, -8] });
+      mk.on('mouseover', () => (hot = i)); mk.on('mouseout', () => (hot = -1));
+      markers.push(mk);
     });
     map.flyToBounds(L.latLngBounds(ll).pad(0.35), { duration: 1.6, maxZoom: 17 });
   }
