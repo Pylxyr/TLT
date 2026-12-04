@@ -47,7 +47,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQwNzJCN0FFNEM2NjE5ODAKUldTQUdXWk1ycmR5UUtDSllib25iNXRhdFFjd1kwZ3A3K3VDcDc4YXA4NkJqdXdvVnpXdlR1bkY",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE3ODE1MTIyMjM5NTIzNzcKUldSM0k1VWpJbEdCRjZ3RlcrMExGWXkrbW1Id0p2UzMreVhla09vT3RkSndlWXRDTXMyM0xlSXIK",
       "endpoints": [
         "https://github.com/Pylxyr/TLT/releases/latest/download/latest.json"
       ],
