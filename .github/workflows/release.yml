@@ -22,7 +22,7 @@ jobs:
   release:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Check updater public key is set
         shell: bash
@@ -39,12 +39,14 @@ jobs:
           sed -i "s/^version = \".*\"/version = \"$V\"/" src-tauri/Cargo.toml
           echo "Building version $V"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
 
       - uses: swatinem/rust-cache@v2
         with:
@@ -52,10 +54,15 @@ jobs:
 
       - run: npm ci
 
+      - name: Rust format and lint
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
       - name: Geodesy tests (datum, UTM, PRS92 against PROJ references)
         run: cargo test --lib --manifest-path src-tauri/Cargo.toml
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -66,5 +73,7 @@ jobs:
           releaseBody: 'Download the `-setup.exe` installer below. Installed copies update themselves from this release.'
           releaseDraft: false
           prerelease: false
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          generateReleaseNotes: true
           args: --bundles nsis
