@@ -242,6 +242,44 @@ impl Kind {
     }
 }
 
+/// Degrees, minutes, seconds with hemisphere letter, e.g. 14°35'12.500"N.
+pub fn dms(dd: f64, lat: bool) -> String {
+    let dir = match (lat, dd >= 0.) {
+        (true, true) => 'N',
+        (true, false) => 'S',
+        (false, true) => 'E',
+        (false, false) => 'W',
+    };
+    let abs = dd.abs();
+    let (mut deg, mf) = (abs.floor(), (abs - abs.floor()) * 60.);
+    let (mut min, mut sec) = (mf.floor(), ((mf - mf.floor()) * 60. * 1000.).round() / 1000.);
+    if sec >= 60. {
+        sec = 0.;
+        min += 1.;
+    }
+    if min >= 60. {
+        min = 0.;
+        deg += 1.;
+    }
+    format!("{deg:.0}°{min:02.0}'{sec:06.3}\"{dir}")
+}
+
+/// Quadrant bearing such as N 45°30'12"E.
+pub fn quadrant(az: f64) -> String {
+    let d = az.rem_euclid(360.);
+    let (p, s, q) = if d < 90. {
+        ('N', 'E', d)
+    } else if d < 180. {
+        ('S', 'E', 180. - d)
+    } else if d < 270. {
+        ('S', 'W', d - 180.)
+    } else {
+        ('N', 'W', 360. - d)
+    };
+    let t = (q * 3600.).round() as i64;
+    format!("{p} {}°{:02}'{:02}\"{s}", t / 3600, (t / 60) % 60, t % 60)
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Geodesic {
     pub dist: f64,
@@ -253,6 +291,13 @@ pub struct Geodesic {
 pub fn inv(la1: f64, lo1: f64, la2: f64, lo2: f64) -> Geodesic {
     let (dist, az1, az2) = vincenty(la1, lo1, la2, lo2);
     Geodesic { dist, az1, az2 }
+}
+
+#[derive(Serialize, Default, Clone)]
+pub struct Grid {
+    pub e: f64,
+    pub n: f64,
+    pub zone: String,
 }
 
 #[derive(Serialize, Default, Clone)]
@@ -272,6 +317,13 @@ pub struct Pt {
     pub kind: Kind,
     pub warn: String,
     pub rt: f64,
+    pub input: String,
+    pub back_bearing: Option<f64>,
+    pub line_angle: Option<f64>,
+    pub dms_lat: String,
+    pub dms_lon: String,
+    pub utm: Option<Grid>,
+    pub prs: Option<Grid>,
 }
 
 impl Pt {
@@ -322,7 +374,28 @@ fn finish(mode: Mode, lon: f64, lat: f64, de: f64, dn: f64) -> Result<Pt> {
         }
         Crs::Wgs => (lon, lat, String::new(), (lon, lat)),
     };
-    Ok(Pt { lon, lat, a, b, zone, rt: inv(lat, lon, back.1, back.0).dist, ..Default::default() })
+    let shift = |c: Crs, d: f64| if mode.to == c { d } else { 0. };
+    let utm = (0. ..=84.).contains(&lat).then(|| {
+        let z = ((lon + 180.) / 6.).floor() as u32 + 1;
+        let (e, n) = to_utm(lon, lat, z);
+        Grid { e: e + shift(Crs::Utm, de), n: n + shift(Crs::Utm, dn), zone: format!("{z}N") }
+    });
+    let pz = prs_zone(lon);
+    let (pe, pn) = to_prs(lon, lat, pz);
+    let prs = Some(Grid { e: pe + shift(Crs::Prs, de), n: pn + shift(Crs::Prs, dn), zone: ROMAN[pz - 1].to_owned() });
+    Ok(Pt {
+        lon,
+        lat,
+        a,
+        b,
+        zone,
+        rt: inv(lat, lon, back.1, back.0).dist,
+        dms_lat: dms(lat, true),
+        dms_lon: dms(lon, false),
+        utm,
+        prs,
+        ..Default::default()
+    })
 }
 
 fn tokens(s: &str) -> Vec<&str> {
@@ -361,6 +434,7 @@ pub fn run(mode: Mode, text: &str, utm_zone: u32, de: f64, dn: f64) -> Out {
         match one(mode, rest, utm_zone, de, dn) {
             Ok(mut p) => {
                 p.idx = i + 1;
+                p.input = rest.trim().to_owned();
                 p.label = label;
                 o.pts.push(p);
             }
@@ -392,13 +466,13 @@ pub fn run(mode: Mode, text: &str, utm_zone: u32, de: f64, dn: f64) -> Out {
     let mut cum = 0.;
     for (p, g) in o.pts.iter_mut().skip(1).zip(&legs) {
         cum += g.dist;
-        (p.span, p.cum, p.bearing) = (Some(g.dist), Some(cum), Some(g.az1));
+        (p.span, p.cum, p.bearing, p.back_bearing) = (Some(g.dist), Some(cum), Some(g.az1), Some((g.az1 + 180.).rem_euclid(360.)));
     }
     o.total = cum;
     for (i, pair) in legs.windows(2).enumerate() {
         let d = (pair[1].az1 - pair[0].az2 + 180.).rem_euclid(360.) - 180.;
         let p = &mut o.pts[i + 1];
-        (p.dev, p.dir) = (Some(d.abs()), if d > 0. { "R" } else { "L" }.to_owned());
+        (p.dev, p.dir, p.line_angle) = (Some(d.abs()), if d > 0. { "R" } else { "L" }.to_owned(), Some(180. - d.abs()));
         o.max_dev = o.max_dev.max(d.abs());
     }
     let n = o.pts.len();

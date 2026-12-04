@@ -6,6 +6,7 @@
   import { flip } from 'svelte/animate';
   import PlanMap from './Map.svelte';
   import Updater from './Updater.svelte';
+  import Boq from './Boq.svelte';
 
   const modes = [
     ['wgs2utm', 'WGS84 to UTM'], ['wgs2prs', 'WGS84 to PRS92'], ['utm2wgs', 'UTM to WGS84'],
@@ -34,6 +35,16 @@ T-05: 121.0770, 14.5960`;
   let perr = $state('');
   let note = $state('');
 
+  let azimuth = $state(false);
+  let showBoq = $state(false);
+  let rowOn = $state(false);
+  let half = $state(35);
+  let rowPresets = $state([]);
+  let corridor = $state(null);
+  let presets = $state([]);
+  let pname = $state('');
+  const job = $derived({ mode, text, utmZone, de: 0, dn: 0, azimuth });
+  const plc = $derived(rowPresets.find((p) => p.half_width === Number(half)));
   const mi = $derived(modes.findIndex(([k]) => k === mode));
   const toGeo = $derived(mode.endsWith('wgs'));
   const cols = $derived(toGeo ? ['Longitude', 'Latitude'] : ['Easting', 'Northing']);
@@ -41,7 +52,7 @@ T-05: 121.0770, 14.5960`;
   async function run() {
     busy = true; err = '';
     try {
-      const r = await invoke('convert', { mode, text, utmZone, de: 0, dn: 0 });
+      const r = await invoke('convert', { job });
       out = r; total.set(r.total); longest.set(r.longest); ruling.set(r.ruling); dev.set(r.max_dev);
       err = r.errors.join('  |  ');
     } catch (e) { err = String(e); }
@@ -49,7 +60,7 @@ T-05: 121.0770, 14.5960`;
   }
   async function p2p() { perr = ''; try { pr = await invoke('p2p', { a: pa, b: pb, utmZone }); } catch (e) { pr = null; perr = String(e); } }
   async function save(kind) {
-    try { note = 'Saved to ' + (await invoke('export_file', { kind, mode, text, utmZone, de: 0, dn: 0 })); } catch (e) { note = String(e); }
+    try { note = 'Saved to ' + (await invoke('export_file', { kind, job })); } catch (e) { note = String(e); }
     setTimeout(() => (note = ''), 6000);
   }
   async function load(ev) {
@@ -57,6 +68,20 @@ T-05: 121.0770, 14.5960`;
     const buf = new Uint8Array(await f.arrayBuffer());
     try { text = buf[0] === 0x50 && buf[1] === 0x4b ? await invoke('kmz_to_text', { bytes: Array.from(buf) }) : new TextDecoder().decode(buf); err = ''; run(); }
     catch (e) { err = String(e); }
+  }
+  $effect(() => { invoke('row_presets').then((p) => (rowPresets = p)); loadPresets(); });
+  $effect(() => {
+    const pts = out?.pts ?? [], w = Number(half) || 0;
+    if (rowOn && pts.length > 1 && w > 0) invoke('row_corridor', { pts: pts.map((p) => [p.lat, p.lon]), halfWidth: w }).then((c) => (corridor = c));
+    else corridor = null;
+  });
+  async function loadPresets() { try { presets = await invoke('presets_list'); } catch (e) { err = String(e); } }
+  async function savePreset() { try { presets = await invoke('preset_save', { preset: { name: pname.trim(), mode, text, utmZone, de: 0, dn: 0, saved: '' } }); pname = ''; } catch (e) { err = String(e); } }
+  async function delPreset(name) { presets = await invoke('preset_delete', { name }); }
+  function usePreset(p) { mode = p.mode; text = p.text; utmZone = p.utmZone; run(); }
+  async function copy(what) {
+    try { await navigator.clipboard.writeText(await invoke('copy_text', { job, what })); note = 'Copied ' + what; } catch (e) { note = String(e); }
+    setTimeout(() => (note = ''), 3000);
   }
   const f = (v, n = 2) => (v == null ? '-' : v.toLocaleString('en-US', { minimumFractionDigits: n, maximumFractionDigits: n }));
 </script>
@@ -84,6 +109,23 @@ T-05: 121.0770, 14.5960`;
         <button class="go" class:busy onclick={run}><span>{busy ? 'Converting' : 'Convert and analyse'}</span></button>
       </div>
       {#if err}<p class="err" in:fly={{ y: 10 }}>{err}</p>{/if}
+      <div class="blk">
+        <div class="hd"><label for="rw">Right of way (half-width, m)</label>
+          <button class="tog" class:on={rowOn} onclick={() => (rowOn = !rowOn)} aria-pressed={rowOn}><i></i></button></div>
+        <div class="chips">{#each rowPresets as r (r.kv)}<button class="ghost" class:sel={Number(half) === r.half_width} onclick={() => (half = r.half_width)}>{r.kv} {r.half_width} m</button>{/each}
+          <input id="rw" type="number" min="1" bind:value={half} /></div>
+        {#if plc}<p class="res" in:fly={{ y: 8 }}>{plc.label}: horizontal {plc.horiz}, vertical {plc.vert}</p>{/if}
+        {#if corridor?.length_m}<p class="res" in:fade>Corridor {f(corridor.length_m, 0)} m long, {f(corridor.area_ha, 2)} ha</p>{/if}
+      </div>
+      <div class="blk">
+        <label for="pn">Saved inputs</label>
+        <div class="chips"><input id="pn" placeholder="Name this input" bind:value={pname} onkeydown={(e) => e.key === 'Enter' && savePreset()} /><button class="ghost" disabled={!pname.trim()} onclick={savePreset}>Save</button></div>
+        {#each presets as p (p.name)}
+          <div class="pre" animate:flip={{ duration: 300 }} in:fly={{ x: -16 }} out:fade={{ duration: 150 }}>
+            <span title={p.name}>{p.name}</span><em>{p.mode}</em><button class="ghost" onclick={() => usePreset(p)}>Load</button><button class="ghost" aria-label="Delete {p.name}" onclick={() => delPreset(p.name)}>x</button>
+          </div>
+        {:else}<p class="res">No saved inputs yet.</p>{/each}
+      </div>
       <div class="p2p">
         <label for="pa">Point to point</label>
         <input id="pa" bind:value={pa} oninput={p2p} /><input aria-label="Second point" bind:value={pb} oninput={p2p} />
@@ -94,7 +136,7 @@ T-05: 121.0770, 14.5960`;
     </div>
 
     <div class="panel plan" in:fly={{ x: 40, duration: 700, delay: 120, easing: cubicOut }}>
-      <PlanMap pts={out?.pts ?? []} bind:hot />
+      <PlanMap pts={out?.pts ?? []} {corridor} bind:hot />
       <div class="stats">
         {#each [['Length', total.current, 'm'], ['Longest span', longest.current, 'm'], ['Ruling span', ruling.current, 'm'], ['Max deflection', dev.current, 'deg']] as [l, v, u], i}
           <div in:fly={{ y: 20, delay: 300 + i * 90 }}><strong>{f(v)}</strong><em>{u}</em><small>{l}</small></div>
@@ -106,7 +148,13 @@ T-05: 121.0770, 14.5960`;
   {#if out && out.pts.length}
     <section class="panel table" in:fly={{ y: 40, duration: 600 }}>
       <div class="bar"><span>{out.pts.length} towers{#if out.dups}, {out.dups} duplicate{/if}{#if out.zone_changes}, {out.zone_changes} zone change{/if}</span>
-        <span class="acts">{#if note}<em in:fade>{note}</em>{/if}<button class="ghost" onclick={() => save('csv')}>Export CSV</button><button class="ghost" onclick={() => save('kml')}>Export KML</button></span></div>
+        <span class="acts">{#if note}<em in:fade>{note}</em>{/if}
+          <label class="az"><input type="checkbox" bind:checked={azimuth} /> Azimuth bearings</label></span></div>
+      <div class="acts wrap" in:fade>
+        {#each [['csv', 'CSV'], ['survey_csv', 'Survey CSV'], ['xlsx', 'Excel'], ['survey_xlsx', 'Survey Excel'], ['kml', 'KML'], ['schedule', 'Tower schedule']] as [k, l]}<button class="ghost" onclick={() => save(k)}>{l}</button>{/each}
+        <button class="ghost strong" onclick={() => (showBoq = true)}>BOQ</button>
+        {#each [['bare', 'Copy coordinates'], ['label', 'Copy with labels'], ['all', 'Copy table']] as [k, l]}<button class="ghost" onclick={() => copy(k)}>{l}</button>{/each}
+      </div>
       <table>
         <thead><tr><th>Tower</th><th>{cols[0]}</th><th>{cols[1]}</th><th>Zone</th><th>Bearing</th><th>Deflection</th><th>Type</th><th>Span (m)</th><th>Cumulative (m)</th><th>Check</th></tr></thead>
         <tbody>
@@ -123,6 +171,7 @@ T-05: 121.0770, 14.5960`;
     </section>
   {/if}
 </main>
+{#if showBoq}<Boq {job} onclose={() => (showBoq = false)} />{/if}
 
 <style>
   :global(:root) { --ink: #06192e; --deep: #0a2a4d; --line: #8fc4f0; --paper: #eaf4ff; --signal: #ff7a3d; }
@@ -153,6 +202,13 @@ T-05: 121.0770, 14.5960`;
   .res { margin: 4px 0 0; color: #b9d6f2; } .res strong { color: var(--paper); font-size: 1.3rem; margin-right: 6px; }
   .ghost { background: none; border: 1px solid #8fc4f066; color: var(--paper); border-radius: 10px; padding: 8px 14px; font: inherit; cursor: pointer; transition: background .3s, transform .25s, border-color .3s; } .ghost:hover { background: #8fc4f022; border-color: var(--line); transform: translateY(-2px); }
   .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: #b9d6f2; } .acts { display: flex; gap: 10px; align-items: center; } .acts em { font-style: normal; color: #6fe3b0; font-size: .85rem; }
+  .blk { margin-top: 18px; display: grid; gap: 8px; } .hd { display: flex; justify-content: space-between; align-items: center; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; } .chips input { flex: 1; min-width: 90px; background: #05152a; color: inherit; border: 1px solid #8fc4f033; border-radius: 10px; padding: 8px 10px; font: inherit; }
+  .chips input:focus { outline: 0; border-color: var(--line); box-shadow: 0 0 0 4px #8fc4f01f; } .ghost.sel { background: #8fc4f033; border-color: var(--line); } .ghost:disabled { opacity: .4; cursor: default; } .strong { border-color: #ff7a3d; color: #ffb066; }
+  .tog { width: 44px; height: 24px; border-radius: 99px; border: 1px solid #8fc4f066; background: #05152a; padding: 0; cursor: pointer; transition: background .3s, border-color .3s; } .tog i { display: block; width: 16px; height: 16px; margin: 3px; border-radius: 50%; background: #8fc4f0; transition: transform .35s cubic-bezier(.65,-.25,.25,1.25), background .3s; }
+  .tog.on { background: #ff7a3d44; border-color: #ff7a3d; } .tog.on i { transform: translateX(20px); background: #ff7a3d; }
+  .pre { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: #05152a88; } .pre span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .pre em { font-style: normal; color: #8fc4f0; font-size: .75rem; }
+  .acts.wrap { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; } .az { display: flex; gap: 6px; align-items: center; font-size: .85rem; } .az input { accent-color: #ff7a3d; }
   .warn { color: #ffd166; }
   .err { color: #ff9aa8; font-size: .85rem; margin: 12px 0 0; }
   .plan svg { width: 100%; height: 280px; display: block; }

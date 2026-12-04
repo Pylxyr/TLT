@@ -2,11 +2,11 @@
   import L from 'leaflet';
   import 'leaflet/dist/leaflet.css';
 
-  let { pts = [], hot = $bindable(-1) } = $props();
+  let { pts = [], hot = $bindable(-1), corridor = null } = $props();
   const tone = { 'Suspension': '#6fe3b0', 'Tension': '#8fc4f0', 'Tension (heavy)': '#ffd166', 'Dead-end': '#ff5d73' };
   let el;
   let map = $state.raw(null);
-  let grp, markers = [];
+  let grp, markers = [], rowLayer = null;
 
   $effect(() => {
     const m = L.map(el, { zoomSnap: 0.25 }).setView([12.5, 122], 6);
@@ -21,6 +21,11 @@
   });
 
   $effect(() => { if (map) draw(pts); });
+  $effect(() => {
+    if (!map) return;
+    rowLayer?.remove(); rowLayer = null;
+    if (corridor?.ring.length) rowLayer = L.polygon(corridor.ring, { color: '#ffd166', weight: 1.5, fillColor: '#ffd166', fillOpacity: 0.12, dashArray: '4 4', interactive: false, className: 'row' }).addTo(map);
+  });
   $effect(() => { markers.forEach((mk, i) => mk.setRadius(i === hot ? 12 : 7)); });
 
   function draw(p) {
@@ -49,6 +54,8 @@
   :global(.leaflet-tooltip) { background: #0a2a4d; color: #eaf4ff; border: 1px solid #8fc4f066; border-radius: 8px; box-shadow: 0 6px 24px #0008; }
   :global(.leaflet-tooltip-top::before) { border-top-color: #0a2a4d; }
   :global(.leaflet-control-layers), :global(.leaflet-bar a) { background: #0a2a4de6; color: #eaf4ff; border-color: #8fc4f044; }
+  :global(.row) { animation: rowin 1s ease-out both; }
+  @keyframes rowin { from { fill-opacity: 0; stroke-opacity: 0; } }
   @keyframes mdraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
   @keyframes mpulse { 50% { stroke-width: 5; stroke-opacity: .55; } }
 </style>
